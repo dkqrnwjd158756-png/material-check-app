@@ -94,7 +94,7 @@ else:
     
     if input_invoice:
         # 실제 배포 주소가 생기면 아래 URL을 수정해야 합니다.
-        app_url = f"http://localhost:8501/?invoice={input_invoice}" 
+        app_url = f"https://http://localhost:8501/.streamlit.app/?invoice={input_invoice}" 
         
         # 입력한 송장 번호로 QR코드 즉석 생성
         qr_img = qrcode.make(app_url)
