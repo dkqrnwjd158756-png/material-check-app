@@ -1,93 +1,116 @@
 import streamlit as st
 import pandas as pd
+import qrcode
 from PIL import Image
+import io
 
-# 1. 모바일 화면에 맞게 레이아웃 설정 (스마트폰에서 보기 편하게)
-st.set_page_config(page_title="현장 자재검수 시스템", layout="centered")
+# 페이지 기본 설정
+st.set_page_config(page_title="스마트 자재 검수 시스템", page_icon="📦", layout="wide")
+st.title("📦 스마트 입고 송장 검수")
 
-# 2. 엑셀 데이터 불러오기 (캐싱하여 속도 향상)
+# ==========================================
+# 1. 엑셀 데이터 불러오기 (경로 및 시트명 확인 필수!)
+# ==========================================
 @st.cache_data
 def load_data():
-    # 실제 환경에서는 'data.xlsx' 파일을 읽어옵니다.
-    df = pd.read_excel('data.xlsx')
-    # 결측치(빈칸)를 빈 문자열로 처리
-    df = df.fillna("")
-    return df
-
-try:
-    df = load_data()
-except FileNotFoundError:
-    st.error("데이터베이스 파일(data.xlsx)을 찾을 수 없습니다.")
-    st.stop()
-
-# --- 메인 UI 시작 ---
-st.title("📦 스마트 자재검수")
-
-# 3. 검색 기능 (카테고리 선택 or 직접 입력/QR 스캔)
-st.markdown("### 🔍 자재 검색")
-search_mode = st.radio("검색 방식을 선택하세요", ["바코드/텍스트 검색", "카테고리 선택"])
-
-filtered_df = df
-
-if search_mode == "바코드/텍스트 검색":
-    # 현장에서 QR/바코드를 찍으면 이 텍스트 박스에 자동으로 텍스트가 입력됩니다.
-    search_query = st.text_input("자재코드 또는 자재명 입력 (스캐너 사용 가능)")
-    if search_query:
-        filtered_df = df[df['자재코드'].str.contains(search_query, case=False) | 
-                         df['자재명'].str.contains(search_query, case=False)]
-
-elif search_mode == "카테고리 선택":
-    categories = df['카테고리'].unique().tolist()
-    selected_cat = st.selectbox("공종/카테고리 선택", ["전체"] + categories)
-    if selected_cat != "전체":
-        filtered_df = df[df['카테고리'] == selected_cat]
-
-st.divider()
-
-# 4. 검색 결과 및 자재 상세 정보 표시
-if not filtered_df.empty:
-    # 검색된 첫 번째 자재를 기준으로 화면 렌더링
-    item = filtered_df.iloc[0]
+    # ★ 주의: 실제 엑셀 파일 이름과 시트 이름을 맞춰주세요!
+    file_path = "data.xlsx" 
     
-    st.subheader(f"✅ {item['자재명']}")
-    st.caption(f"자재코드: {item['자재코드']} | 분류: {item['카테고리']}")
+    # 송장 시트와 자재 상세 시트를 각각 불러옵니다.
+    invoice_df = pd.read_excel(file_path, sheet_name="입고 송장")
+    material_df = pd.read_excel(file_path, sheet_name="Sheet1") # 기존 자재목록 시트명
+    return invoice_df, material_df
+
+invoice_df, material_df = load_data()
+
+# ==========================================
+# 2. 주소창에서 송장 번호(invoice) 읽어오기
+# ==========================================
+# QR코드를 찍고 들어오면 주소창 끝에 ?invoice=IN260805-01 이 붙습니다.
+query_params = st.query_params
+current_invoice = query_params.get("invoice", None)
+
+# ==========================================
+# 3. 화면 표시 분기 (송장 번호 유무에 따라)
+# ==========================================
+if current_invoice:
+    st.success(f"✅ **[{current_invoice}]** 송장 내역을 불러왔습니다.")
     
-    # 특기사항 강조 표시
-    if item['특기사항']:
-        st.info(f"💡 특기사항: {item['특기사항']}")
+    # 3-1. 해당 송장 번호에 맞는 입고 항목만 필터링
+    filtered_invoice = invoice_df[invoice_df['송장번호'] == current_invoice]
     
-    # 5. 시각 자료 배치 (모바일에서는 위아래로, 태블릿에서는 좌우로 자동 배치됨)
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        st.markdown("**[실물 사진]**")
-        try:
-            image = Image.open(f"images/{item['실물사진_파일명']}")
-            st.image(image, use_column_width=True)
-        except:
-            st.warning("사진 파일이 없습니다.")
+    if not filtered_invoice.empty:
+        st.markdown("### 📋 금일 반입 예정 항목")
+        
+        # 보기 좋게 필요한 열만 선택해서 표로 보여줌
+        display_invoice = filtered_invoice[['입고일자', '공급업체', '자재코드', '입고수량', '비고/현장위치']]
+        st.dataframe(display_invoice, use_container_width=True, hide_index=True)
+        
+        st.divider()
+        st.markdown("### 🔍 자재 상세 스펙 및 실물 확인")
+        
+        # 3-2. 송장에 포함된 자재 코드들의 상세 정보(사진, 도면)를 연속으로 보여줌
+        for index, row in filtered_invoice.iterrows():
+            item_code = row['자재코드']
             
-    with col2:
-        st.markdown("**[단면도 및 주요 부위]**")
-        try:
-            dwg = Image.open(f"images/{item['도면_파일명']}")
-            st.image(dwg, use_column_width=True)
-        except:
-            st.warning("도면 파일이 없습니다.")
-
-    # 6. 하단 규격표 표시 (검색된 자재의 특정 규격만 필터링해서 보여줌)
-    st.markdown("### 📏 자재 세부 스펙 (SPECIFICATION)")
-    
-    # 보여줄 칼럼만 선택
-    display_cols = ['자재코드', '규격 (SIZE)', 'A', 'B', 'H1', 'H2']
-    spec_df = filtered_df[display_cols]
-    
-    # 표 형태로 깔끔하게 출력
-    st.dataframe(spec_df, use_container_width=True, hide_index=True)
-    
-    # 7. 현장 검수 완료 버튼 (추후 기능 확장용)
-    if st.button("📝 검수 완료 및 사진 촬영 (서버 전송)", type="primary"):
-        st.success("검수 결과가 클라우드(엑셀)에 저장되었습니다! (데모)")
+            # 자재 상세 시트에서 해당 코드의 스펙 찾기
+            item_spec = material_df[material_df['자재코드'] == item_code]
+            
+            if not item_spec.empty:
+                spec_row = item_spec.iloc[0]
+                
+                with st.expander(f"📦 {item_code} ({spec_row['자재명']}) - {row['입고수량']}개 입고예정", expanded=True):
+                    st.info(f"💡 특기사항: {spec_row['특기사항']}")
+                    
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        st.markdown("**[실물 사진]**")
+                        try:
+                            # ★ 주의: 사진 폴더 경로와 파일명이 엑셀과 완벽히 일치해야 합니다.
+                            img_path = f"images/{spec_row['실물사진_파일명']}"
+                            st.image(img_path, use_container_width=True)
+                        except FileNotFoundError:
+                            st.warning("사진 파일이 없습니다.")
+                            
+                    with col2:
+                        st.markdown("**[단면도 및 주요 부위]**")
+                        try:
+                            dwg_path = f"images/{spec_row['도면_파일명']}"
+                            st.image(dwg_path, use_container_width=True)
+                        except FileNotFoundError:
+                            st.warning("도면 파일이 없습니다.")
+            else:
+                st.error(f"⚠️ '{item_code}' 자재의 상세 스펙 정보를 찾을 수 없습니다.")
+    else:
+        st.error("해당 송장 번호로 등록된 입고 내역이 없습니다.")
 
 else:
-    st.warning("검색된 자재가 없습니다. 코드를 확인해주세요.")
+    # 3-3. QR코드 없이 그냥 접속했을 때 (검색 또는 QR코드 생성 모드)
+    st.info("ℹ️ 주소창에 송장 번호가 없습니다. (예: 주소창 끝에 ?invoice=IN260805-01 입력)")
+    st.markdown("### 🖨️ 송장 QR코드 생성기")
+    
+    # 사용자가 송장 번호를 직접 입력해서 QR을 만들 수 있게 함
+    input_invoice = st.text_input("송장 번호를 입력하세요 (예: IN260805-01)")
+    
+    if input_invoice:
+        # 실제 배포 주소가 생기면 아래 URL을 수정해야 합니다.
+        app_url = f"http://localhost:8501/?invoice={input_invoice}" 
+        
+        # 입력한 송장 번호로 QR코드 즉석 생성
+        qr_img = qrcode.make(app_url)
+        
+        # 화면에 띄우기 위해 이미지를 메모리(바이트)로 변환
+        buf = io.BytesIO()
+        qr_img.save(buf, format="PNG")
+        byte_im = buf.getvalue()
+        
+        st.image(byte_im, caption=f"{input_invoice} 송장 QR코드", width=200)
+        
+        # QR코드 다운로드 버튼
+        st.download_button(
+            label="📥 QR코드 이미지 다운로드",
+            data=byte_im,
+            file_name=f"QR_{input_invoice}.png",
+            mime="image/png",
+            type="primary"
+        )
