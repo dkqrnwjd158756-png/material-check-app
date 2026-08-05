@@ -74,7 +74,7 @@ if current_invoice:
                         if spec_row['실물사진_파일명'] != "":
                             try:
                                 img_path = f"images/{spec_row['실물사진_파일명']}"
-                                st.image(img_path, use_column_width="always")
+                                st.image(img_path, use_column_width="true")
                             except FileNotFoundError:
                                 st.warning("사진 파일이 서버에 업로드되지 않았습니다.")
                         else:
@@ -85,7 +85,7 @@ if current_invoice:
                         if spec_row['도면_파일명'] != "":
                             try:
                                 dwg_path = f"images/{spec_row['도면_파일명']}"
-                                st.image(dwg_path, use_column_width="always")
+                                st.image(dwg_path, use_column_width="true")
                             except FileNotFoundError:
                                 st.warning("도면 파일이 서버에 업로드되지 않았습니다.")
                         else:
